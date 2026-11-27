@@ -1,0 +1,23 @@
+.venv/
+__pycache__/
+*.pyc
+.DS_Store
+.idea/
+data/
+# Checkpoints: only seed 1 of every configuration is published (plus seed 0 used for tuning).
+checkpoints/*
+!checkpoints/*_s1.npz
+!checkpoints/*_s1.json
+!checkpoints/original_s0.npz
+!checkpoints/original_s0.json
+results/main_partial.csv
+results/table1_rerun.csv
+report/*.aux
+report/*.log
+report/*.bbl
+report/*.blg
+report/*.out
+
+# Shell run logs; results/assertions.log is written by the code and is published.
+results/*.log
+!results/assertions.log

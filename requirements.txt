@@ -1,0 +1,6 @@
+# Python 3.14. Only these four packages (and their own dependencies) are used.
+jax==0.12.0.1
+jaxlib==0.12.0.1
+numpy==2.5.4
+scipy==1.18.1
+matplotlib==3.11.2

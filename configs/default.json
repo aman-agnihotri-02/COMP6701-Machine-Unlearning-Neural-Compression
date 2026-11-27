@@ -1,0 +1,50 @@
+{
+  "data": {
+    "n_official_train": 60000,
+    "n_val": 10000,
+    "n_train": 50000,
+    "split_seed": 0
+  },
+  "model": {
+    "sizes": [784, 256, 32, 256, 784]
+  },
+  "train": {
+    "lr": 0.001,
+    "b1": 0.9,
+    "b2": 0.999,
+    "eps": 1e-08,
+    "batch_size": 128,
+    "epochs": 50
+  },
+  "unlearn": {
+    "lr": 0.0001,
+    "retain_batch": 128,
+    "forget_batch": 128,
+    "steps": 200,
+    "lam": 1.0,
+    "clip_norm": 1.0
+  },
+  "sweep": {
+    "steps": [50, 100, 200, 500],
+    "lam": [0.25, 0.5, 1.0, 2.0],
+    "lr": [3e-05, 0.0001, 0.0003]
+  },
+  "forget_fracs": [0.01, 0.05, 0.10, 0.20],
+  "tune_seed": 0,
+  "seeds": [1, 2, 3, 4, 5],
+  "ref_seed_offset": 100,
+  "mia": {
+    "n_member": 5000,
+    "n_nonmember": 5000,
+    "leakage_min_auc": 0.55
+  },
+  "class_extension": {
+    "digit": 3
+  },
+  "success": {
+    "auc_tol": 0.02,
+    "retain_mse_rel": 0.10,
+    "forget_mse_rel": 0.10,
+    "time_frac": 0.10
+  }
+}

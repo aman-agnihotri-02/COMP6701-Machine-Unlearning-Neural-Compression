@@ -1,0 +1,17 @@
+{
+ "seed": 0,
+ "n_forget": 5000,
+ "epochs": 50,
+ "n_train": 50000,
+ "mse_train_retain": 0.006439305376261473,
+ "mse_forget": 0.006338922306895256,
+ "mse_val": 0.007064864970743656,
+ "mse_test": 0.006821729242801666,
+ "tau": 0.007064864970743656,
+ "auc_logistic": 0.55733788,
+ "auc_threshold": 0.5279843,
+ "auc_attack_train": 0.5635433200000001,
+ "leakage_min_auc": 0.55,
+ "passed": true,
+ "logistic_at_least_threshold": true
+}
