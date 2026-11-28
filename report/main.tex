@@ -1,0 +1,168 @@
+\documentclass{article}
+
+\PassOptionsToPackage{numbers, sort&compress}{natbib}
+\usepackage[final]{neurips_2025}
+
+\usepackage{tikz}
+\usetikzlibrary{positioning,calc}
+\usepackage{amsmath,amssymb}
+
+\usepackage[many]{tcolorbox}
+\usepackage{empheq}
+\usetikzlibrary{shadows}
+
+\tcbset{
+  highlight math style={
+    enhanced,
+    colframe=red!60!black,
+    colback=yellow!50,
+    arc=4pt,
+    boxrule=1pt,
+    drop fuzzy shadow
+  }
+}
+
+\usepackage{amsmath,amsthm}
+\usepackage{graphicx}
+\usepackage{mdframed}
+\usepackage{minitoc}
+\setcounter{parttocdepth}{3}
+
+\newtheorem{assumption}{Assumption}
+\newtheorem{proposition}{Proposition}
+\newtheorem{condition}{Condition}
+\newtheorem{remark}{Remark}
+\newtheorem{corollary}{Corollary}
+\newtheorem{lemma}{Lemma}
+
+\usepackage[utf8]{inputenc} % allow utf-8 input
+\usepackage[T1]{fontenc}    % use 8-bit T1 fonts
+\usepackage[colorlinks=true, linkcolor=blue, citecolor=blue, urlcolor=blue]{hyperref}
+\usepackage{url}            % simple URL typesetting
+\usepackage{booktabs}       % professional-quality tables
+\usepackage{amsfonts}       % blackboard math symbols
+\usepackage{nicefrac}       % compact symbols for 1/2, etc.
+\usepackage{microtype}      % microtypography
+\usepackage{xcolor}         % colors
+
+\newcommand{\Dforget}{D_{\mathrm{forget}}}
+\newcommand{\Dretain}{D_{\mathrm{retain}}}
+\input{numbers}
+
+\title{Machine Unlearning in Neural Compression:\\Selectively Erasing Digital Artifacts from Model Memory}
+
+\author{%
+ Jaswant Singh \quad Aman Agnihotri \quad Nidhi Bhatia\\
+ COMP 6701 Foundations of AI
+}
+
+\setcounter{tocdepth}{0}
+
+\begin{document}
+
+\maketitle
+
+\begin{abstract}
+Can an image compressor forget a training image at a fraction of the cost of retraining? We tested capped NegGrad+ on a 784-256-32-256-784 autoencoder trained on MNIST in JAX. The method continues to train on retained images and raises the reconstruction error of selected images while their error is below the mean for unseen validation images. We compared it with exact retraining across five seeds and four forget-set sizes, using a membership-inference attack and a second retrain to measure variation between seeds. Unlearning took about 5\% of the retraining time and kept reconstruction error on retained images within 3\% of its original value. Only the 5\% forget set met all four criteria. At 10\%, the size used for tuning, the attack's area under the ROC curve (AUC) fell from \AucOrigTen{} to \AucUnlTen{}, against \AucRetTen{} after retraining, just outside our pre-registered $\pm0.02$ tolerance. The method over-forgot at 1\% and under-forgot at 20\%. A fixed training budget gives each image fewer updates as the set grows, and a single error cap pushes easy images too far while leaving many of the hardest, most memorized images untouched.
+\end{abstract}
+
+\section{Introduction}
+A deletion request poses a practical problem for a learned image compressor~\cite{balle2017}. Removing an image from the training set leaves the trained weights intact. A model may still reconstruct that image unusually well, giving a membership-inference attack evidence that it belonged to the training set~\cite{shokri2017,yeom2018}. The right to erasure under the GDPR~\cite{gdpr2016} motivates our question. In machine unlearning, the goal is for a model to behave as if it had never trained on the deleted data~\cite{cao2015}. Retraining on the remaining images gives us a reference for that behaviour, at the cost of a full training run for each request.
+
+We ask whether capped NegGrad+ can match that reference while preserving reconstruction quality on the images we keep and using a small fraction of the time. The challenge is that forgetting can fail in both directions. For a forgotten image, an unusually poor reconstruction can reveal membership just as an unusually good one can, so our evaluation counts over-forgetting as a failure.
+
+\paragraph{Main Contributions.}
+\begin{itemize}
+\item We adapt NegGrad+ to an MLP autoencoder trained on MNIST without labels, using per-pixel reconstruction loss and a per-image cap $\tau$ on the ascent term, and implement everything from scratch in JAX, NumPy and SciPy.
+\item We evaluate it against exact retraining with a protocol fixed in advance: a leakage check before unlearning, a four-feature membership attack, a second retrain to measure variation between seeds, and four success criteria applied over five seeds and four forget-set sizes.
+\item We find that the method is about 21 times faster than retraining and preserves retained images, but meets every criterion only at the 5\% forget-set size. We trace the failures to the number of updates each image receives and to a cap that does not suit easy and hard images alike.
+\item We release the code, split and forget-set indices, seeds, results and tests. A fresh clone reproduces our main table exactly with one command.
+\end{itemize}
+
+\section{Literature Review}
+\paragraph{Unlearning.} Cao and Yang~\cite{cao2015} reduced the cost of deletion by expressing learning algorithms as sums. Ginart et al.~\cite{ginart2019} developed efficient deletion methods for $k$-means clustering. SISA limits the cost of exact unlearning by partitioning the training data so that only affected shards need retraining~\cite{bourtoule2021}. We use full retraining as our exact baseline. Guo et al.~\cite{guo2020} give a differential-privacy-style guarantee for approximate removal in linear models. For deep networks, Golatkar et al.~\cite{golatkar2020} perturb weights with noise shaped by Fisher information. Graves et al.~\cite{graves2021} record training updates so they can later undo an example's contribution. We adapt NegGrad+, a baseline that Kurmanji et al.~\cite{kurmanji2023} used to evaluate SCRUB. It combines gradient descent on retained data with weighted ascent on forgotten data. Thudi et al.~\cite{thudi2022} explain why weights alone cannot verify unlearning, so we evaluate what the model reconstructs.
+
+\paragraph{Membership inference.} Shokri et al.~\cite{shokri2017} used shadow models to infer membership. Yeom et al.~\cite{yeom2018} linked membership leakage to overfitting and tested an attack based on a loss threshold, which our MSE-only attack follows. Chen et al.~\cite{chen2020ganleaks} used reconstruction error to attack generative models, a setting close to ours. Watson et al.~\cite{watson2022} and Carlini et al.~\cite{carlini2022lira} showed that accounting for an example's difficulty can strengthen an attack. Feldman~\cite{feldman2020} argued that rare, hard examples are the ones a model memorizes. We return to both ideas when we compare easy and hard digits in Section~\ref{sec:cap}.
+
+\section{Methodology}
+\paragraph{Autoencoder.} Our autoencoder $f_\theta$ compresses 784 pixel values into a 32-dimensional code $z$ through a 256-unit hidden layer, and the decoder reverses those dimensions. We use ReLU in all hidden layers, including the code, and a sigmoid at the output. We draw the initial weights from a He-normal distribution~\cite{he2015} and set the biases to zero. We minimize per-pixel MSE, $\ell(x;\theta)=\lVert x-f_\theta(x)\rVert^2/784$, with our JAX~\cite{jax2018} implementation of Adam~\cite{kingma2015}, for 50 epochs with batches of 128, a learning rate of $10^{-3}$, $\beta=(0.9,0.999)$ and $\epsilon=10^{-8}$.
+
+\paragraph{Exact retraining.} For our reference model, we train from scratch on the retain set $\Dretain$ with the original initialization seed and training budget. Each run checks its training indices against the forget set $\Dforget$ and records the result.
+
+\paragraph{Capped NegGrad+.} We start with the trained weights $\theta_{\text{orig}}$ and a fresh Adam optimizer at a learning rate of $10^{-4}$. Each update uses 128 retained images ($B_r$) and 128 forgotten images ($B_f$). We minimize
+\begin{equation}
+L(\theta)=\frac{1}{|B_r|}\sum_{x\in B_r}\ell(x;\theta)\;-\;\lambda\,\frac{1}{|B_f|}\sum_{x\in B_f}\min\big(\ell(x;\theta),\tau\big),
+\label{eq:obj}
+\end{equation}
+and clip the global gradient norm at 1.0. We set $\tau$ to the original model's mean per-image validation error. A forgotten image contributes to ascent only while its error is below $\tau$. At the threshold, \texttt{min} would still pass half the gradient, so we use \texttt{where} to give exactly zero. Unit tests verify this boundary, check that the forget set affects the update only through the capped term, compare Adam with its closed form, and compare our AUC with the normalized Mann--Whitney statistic from SciPy~\cite{hanley1982}.
+
+\paragraph{Data and seeds.} We split the 60{,}000 MNIST~\cite{lecun1998} training images into 50{,}000 training and 10{,}000 validation images, and use the official 10{,}000 test images as unseen data. We randomly select 1, 5, 10 or 20\% of the training set for deletion (500 to 10{,}000 images). For a given seed $s$, the original and retrained models start from the same weights, and the seed also fixes the forget set and batch order. A second model, the seed reference, trains on the same $\Dretain$ with seed $s{+}100$ and shows how much two retrains can differ. We reserve seed 0 for the leakage check and tuning, and report means and sample standard deviations over seeds 1--5.
+
+\paragraph{Membership inference.} For each image, the attack uses MSE, mean absolute residual, latent norm $\lVert z\rVert_2$ and latent variance $\mathrm{Var}(z)$. We standardize the features and fit a separate logistic regression for each model on 5{,}000 retained and 5{,}000 validation images, then score the forget set against an equally large random sample of test images. We report ROC AUC and also test a threshold on MSE alone. On the original model, logistic regression matched or exceeded the threshold attack in 19 of 20 runs and fell short by 0.004 in the other.
+
+\paragraph{Leakage check and tuning.} On seed 0 with a 10\% forget set, the original model scored \LeakAuc{} on the logistic attack and \LeakAucThr{} on the threshold attack. That exceeded our preset leakage bar of \LeakMin{}, so none of the planned fallbacks was needed. On the same seed, we tried $\{50,100,200,500\}$ steps and $\lambda\in\{0.25,0.5,1,2\}$. Among settings whose validation MSE stayed within 10\% of the original, we chose the one with forget-set MSE closest to $\tau$, without using test results. This selected \TunedSteps{} steps and $\lambda=\TunedLam$, which changed validation MSE by \TunedValRel{} and brought forget-set MSE to $\TunedForget\times10^{-3}$ against $\tau=\TauZero\times10^{-3}$.
+
+\paragraph{Success criteria.} We set four requirements before the main runs and applied them to averages over seeds 1--5. (a) Forget-set AUC must fall within $\pm0.02$ of the retrained score or between that score and the seed reference. (b) Retained-image MSE may rise at most 10\% above the original. (c) Forget-set MSE must stay within $\pm10\%$ of retraining. (d) Unlearning may take at most 10\% of the retraining time, measured on one Apple M5 CPU after JIT compilation.
+
+\section{Experimental Results}\label{sec:results}
+\setcounter{figure}{1}% Figures 1 and 4--8 are in the README
+\begin{table}[t]
+\centering\small
+\caption{Results for the 5{,}000-image forget set (10\%). Values are means and sample standard deviations across seeds 1--5. The seed reference scored \AucRefTen{} on the forget-set attack.}
+\label{tab:main}
+\input{tables/table1_main_10pct}
+\end{table}
+
+\paragraph{Main result.} For the 10\% forget set, attack AUC fell from \AucOrigTen{} before unlearning to \AucUnlTen{} afterward (Table~\ref{tab:main}). Retraining gave \AucRetTen{}, close to the seed reference of \AucRefTen{}. The retrained model reconstructed test images slightly better than forgotten training images (MSE \MseTestRetTen{} and \MseForgetRetTen{} in units of $10^{-3}$), which helps explain why the retrained AUC falls just below 0.5. Unlearning took \TimeFracTen{} of the retraining time, a \SpeedupTen{}-fold speedup. Retained MSE changed by \RetainRelTen{} from the original, and forget-set MSE differed by \ForgetRelTen{} from retraining. These three measures met their targets, but the AUC gap of \AucGapTen{} lay just beyond the $\pm0.02$ tolerance, so this configuration failed. The MSE-only attack scored \AucThrUnlTen{} on both models, and even the strongest single feature scored only \FeatMaxUnl{} after unlearning. Combining the features revealed a difference that average reconstruction error missed.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\textwidth]{../figures/fig2_forgetting_curves.pdf}
+\caption{Forgetting across four deletion sizes. Left: forget-set MSE relative to retraining with the same seed. Right: forget-set attack AUC. Grey bands mark the tolerances around retraining ($\pm10\%$ for MSE and $\pm0.02$ for AUC). Coloured bands span one standard deviation across seeds 1--5. The dotted line shows the follow-up run with steps proportional to $|\Dforget|$.}
+\label{fig:curves}
+\end{figure}
+
+\paragraph{Forget-set size.} With the step count fixed, the smallest and largest sets missed the target in opposite directions (Figure~\ref{fig:curves}). At 1\%, forget-set error was \ForgetRelOne{} relative to retraining and AUC fell to \AucUnlOne{}. At 20\%, error was \ForgetRelTwenty{} and AUC reached \AucUnlTwenty{}. Only the 5\% set passed all four criteria (AUC \AucUnlFive). Across all sizes, retained MSE stayed within 3\% of the original, and unlearning took at most 5.3\% of the retraining time. Each forgotten image is sampled about $\text{steps}\times128/|\Dforget|$ times on average, which gives \ExposuresOne{} draws at 1\% and \ExposuresTwenty{} at 20\%. In a post-hoc run we scaled the step count to give every size 12.8 draws per image. The AUCs moved closer together (\ScAucOne{} to \ScAucTwenty{}), but still only \ScNSuccess{} of the 4 sizes met every criterion.
+
+\paragraph{Strength trade-off.} At 10\%, we tested \SweepN{} combinations of step count, ascent weight $\lambda$ and learning rate (Figure~\ref{fig:frontier}). Forget-set AUC ranged from \SweepAucMin{} to \SweepAucMax{}. At $\lambda=2$, retained MSE rose by at least \SweepLamTwoRetainRelMin{}. At $\lambda\le0.5$, descent also reduced error on forgotten images, which finished 6.5--12.4\% below retraining, and the attack AUC barely changed. Only \SweepNSuccess{} of the \SweepN{} settings met all four criteria, using a learning rate of $3\times10^{-4}$ that lay outside the tuning grid. We kept the pre-registered setting because test-set attack results had already informed this comparison. Appendix~\ref{app:extra} gives a rough argument for why $\lambda$ has such a narrow working range.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.62\textwidth]{../figures/fig3_tradeoff_frontier.pdf}
+\caption{Retained-image MSE and forget-set attack AUC at 10\% deletion, averaged across seeds 1--5. Each line connects step counts from 50 to 500, and larger markers indicate more steps. Settings in the green box meet both the AUC and retained-MSE criteria.}
+\label{fig:frontier}
+\end{figure}
+
+\paragraph{Why one global cap fails.}\label{sec:cap} We ranked the 10\% forget set by reconstruction error under the seed reference, which had never trained on these images. In the easiest fifth, the ratio of original to retrained MSE was \DiffQOneOrig{}. In the hardest fifth it fell to \DiffQFiveOrig{}, consistent with Feldman's account of memorization in the long tail~\cite{feldman2020}. Only \DiffQFiveFrac{} of the hardest images started below $\tau$, where ascent applies, and their ratio remained \DiffQFiveUnl{} after unlearning. Every image in the easiest fifth started below the cap, and that group's ratio rose to \DiffQOneUnl{}. Averaging hides these opposing errors, while a difficulty-sensitive attack can still distinguish them~\cite{watson2022,carlini2022lira}.
+
+\paragraph{Class-level unlearning.} We removed all \ClsN{} training images of the digit~3 and tested membership against unseen 3s (MSE in units of $10^{-3}$). Error on unseen 3s rose from \ClsTestDigitOrig{} to \ClsTestDigitUnl{}, close to \ClsTestDigitRet{} after retraining. The averages conceal a reversal. After unlearning, training 3s still reconstructed better than test 3s (\ClsMseForgetUnl{} versus \ClsTestDigitUnl), whereas after retraining they reconstructed worse (\ClsMseForgetRet{} versus \ClsTestDigitRet). Attack AUC reached \ClsAucUnl{}, above both the original \ClsAucOrig{} and the retrained \ClsAucRet{}. Ascent weakens features shared across 3s while leaving traces of individual images once their error crosses $\tau$.
+
+\paragraph{Reproducibility.} We followed the README in a fresh clone and passed all 18 unit tests. The \texttt{run\_experiments table1} command retrained every 10\% model for seeds 1--5 in about four minutes and matched Table~\ref{tab:main} exactly. On the same CPU and package versions, the full pipeline, which takes about 16 minutes, also reproduced every results CSV apart from wall-clock times. All 50 retraining logs confirmed that training excluded every forget-set index. The repository README lists the command for every table and figure.
+
+\section{Concluding Remarks}
+Capped NegGrad+ preserved reconstruction quality on retained images and ran about 20 times faster than retraining. It matched our forgetting criteria only when we removed 5\% of the training set. At the 10\% size used for tuning, average error looked close to retraining, yet the combined attack still put the model outside our tolerance.
+
+Two features of the method explain the pattern across sizes and images. A fixed number of steps gives each image fewer chances to contribute as the forget set grows. A fixed cap directs ascent toward easy images even when the strongest signs of memorization are on harder ones. The digit-3 experiment showed the consequence at another scale: reconstruction quality on unseen 3s approached that of retraining while individual training 3s remained distinguishable.
+
+\paragraph{Limitations and Future Work.} We tested one small network on MNIST, where a full retrain takes about 15 seconds. With original attack AUC around 0.55, small differences matter when judging results against the $\pm0.02$ tolerance. Our evaluation covers feature-based attacks, and per-example calibration or shadow models could reveal additional leakage~\cite{carlini2022lira,shokri2017}. These measurements provide empirical evidence only; certified removal would require a formal privacy guarantee~\cite{guo2020}. Because the method failed our criteria at most sizes, it should not be used on its own as evidence that a deletion request has been honoured. We tuned on one seed at one forget-set size, and those settings did not transfer. Future work could tune at every size on seeds reserved for selection, and set each image's cap from an estimate of its own unseen error.
+
+\bibliographystyle{plainnat}
+\bibliography{refs}
+
+\appendix
+
+\section{Contribution Statement}\label{app:contrib}
+\textbf{Jaswant Singh} led modelling and unlearning. Jaswant implemented the data splits, autoencoder, Adam, training loop, exact retraining, capped NegGrad+ and timing, ran the leakage check and tuning, and wrote the methodology. \textbf{Aman Agnihotri} led evaluation and attacks. Aman implemented the reconstruction metrics, model distances, membership attack and ROC AUC, along with the feature, difficulty and latent-shift analyses. Aman ran those analyses and wrote the evaluation protocol. \textbf{Nidhi Bhatia} led experiments and reporting. Nidhi implemented the experiment runner, CSV logging, all tables and figures and the LaTeX build, ran the strength sweep and scaled-step run, recorded the presentation, and wrote the experimental results. Jaswant and Aman shared testing and the extension. Jaswant wrote the 14 data, model, optimizer and unlearning tests and ran the digit-3 experiment. Aman wrote the 4 attack tests and adapted the attack to same-digit non-members. Together they ran the fresh-clone check and wrote the class-level analysis and the limitations. All three of us ran the main grid, reviewed each other's code and wrote the introduction, literature review and concluding remarks.
+
+\section{Additional Analyses}\label{app:extra}
+\paragraph{Why $\lambda$ has a narrow working range.} Suppose an image's loss gradient has one component shared across the data distribution and another specific to its training history. Retained and forgotten batches come from the same distribution, but only the fraction $p$ of forgotten images below $\tau$ contributes to ascent. For $p\approx0.5$--$0.7$ (README Table~6), Eq.~\eqref{eq:obj} leaves roughly $(1-\lambda p)$ times the shared descent gradient. In this approximation, the shared component largely cancels for $\lambda$ between 1 and 2, giving the image-specific component more influence. With $\lambda\le0.5$, descent dominates and both retained and forgotten errors fall. At $\lambda=2$, ascent dominates and retained error rises by 17--28\%. The narrow range helps explain why a weight and step count chosen at one forget-set size can fail at another.
+
+\paragraph{Distances between models.} The parameter distance to the retrained model was \ParamDistOrigTen{} before unlearning and \ParamDistUnlTen{} afterward (README Table~4). Both fall below the seed-to-seed distance of \ParamDistRefTen{} because the original and retrained models share their initial weights, which makes parameter distance a poor guide to forgetting~\cite{thudi2022}. On forgotten images, output disagreement with retraining grew from \DisForgetOrigTen{} to \DisForgetUnlTen{}. It remained below both the variation between retrains (\DisForgetRefTen) and the disagreement after adding Gaussian noise at the same MSE (\DisNoiseUnlTen). The 32-dimensional code shifted by \LatShiftUnl{} on retained, forgotten and unseen images alike, and only about \OutShiftSpecific{} of the output change on forgotten images was specific to that set (README Table~11).
+
+\paragraph{Calibrating the criteria.} The seed reference met criteria (a)--(c) at \RefPassesABC{} of the 4 sizes. At 10\%, the coefficient of variation in retrained forget-set MSE was \RetForgetCvTen{}. To account for that variation, we pair each unlearned model with the retrained model from the same seed.
+
+\paragraph{Compute.} All experiments ran on one 10-core Apple M5 CPU without a GPU. A 50-epoch training run took about 14--15 seconds and a 500-step unlearning run about 0.65 seconds. The full pipeline, including the class-level extension, took about 16 minutes.
+
+\input{checklist}
+
+\end{document}

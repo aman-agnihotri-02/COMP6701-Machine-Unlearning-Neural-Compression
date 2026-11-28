@@ -4,7 +4,7 @@ We trained a 784-256-32-256-784 MLP autoencoder on MNIST in JAX, then asked it t
 
 The implementation uses the Python standard library, NumPy, SciPy, Matplotlib and JAX for data loading, training, unlearning, evaluation and plotting. We train all models from scratch.
 
-The four-page [report](report/main.pdf) includes Table 1 and Figures 2 and 3. An [editable Word copy](report/main.docx) is also available. All tables and figures appear below.
+The [report](report/main.pdf) follows the course's NeurIPS template, with a five-page main body, an appendix and the completed checklist. It includes Table 1 and Figures 2 and 3. An [editable Word copy](report/main.docx) is also available. All tables and figures appear below.
 
 ## Setup
 
@@ -76,7 +76,7 @@ indices/                published split and forget-set indices
 checkpoints/            saved parameters and training metadata (seed 1 of every configuration)
 results/                results CSVs, ROC and MSE curves, leakage.json, assertions.log
 figures/                all figures, as PDF and PNG
-report/                 LaTeX source, the compiled PDF and a Word copy
+report/                 LaTeX source in the course NeurIPS template (with checklist), the compiled PDF and a Word copy
 presentation/           slides for the recorded presentation
 ```
 

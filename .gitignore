@@ -21,3 +21,7 @@ report/*.out
 # Shell run logs; results/assertions.log is written by the code and is published.
 results/*.log
 !results/assertions.log
+
+# minitoc auxiliary file written when the report compiles
+report/*.maf
+report/*.mtc*
